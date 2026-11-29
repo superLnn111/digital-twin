@@ -29,6 +29,7 @@ export function classifyClose(code: number, serverError: string | null, clientIn
 
 /** Minimal surface of the browser WebSocket used here; lets tests inject a fake. */
 export interface SocketLike {
+  binaryType?: string;
   readonly readyState: number;
   onopen: ((ev: unknown) => void) | null;
   onmessage: ((ev: { data: unknown }) => void) | null;
@@ -46,10 +47,12 @@ export interface AuthedSocketHandlers {
   onOpen?: () => void;
   onMessage: (msg: Record<string, unknown>) => void;
   onClose: (info: CloseInfo) => void;
+  onBinary?: (data: ArrayBuffer) => void;
 }
 
 export interface AuthedSocket {
   close(): void;
+  send(msg: Record<string, unknown>): void;
 }
 
 export function openAuthedSocket(
@@ -59,6 +62,7 @@ export function openAuthedSocket(
   factory: SocketFactory = browserSocketFactory
 ): AuthedSocket {
   const ws = factory(url);
+  if (handlers.onBinary) ws.binaryType = 'arraybuffer';
   let serverError: string | null = null;
   let clientClosed = false;
   let finished = false;
@@ -69,6 +73,10 @@ export function openAuthedSocket(
   };
   ws.onmessage = (ev) => {
     if (clientClosed) return;
+    if (ev.data instanceof ArrayBuffer) {
+      handlers.onBinary?.(ev.data);
+      return;
+    }
     let msg: unknown;
     try {
       msg = JSON.parse(String(ev.data));
@@ -93,6 +101,9 @@ export function openAuthedSocket(
   };
 
   return {
+    send(msg) {
+      if (!clientClosed && ws.readyState === 1) ws.send(JSON.stringify(msg));
+    },
     close() {
       if (clientClosed) return;
       clientClosed = true;

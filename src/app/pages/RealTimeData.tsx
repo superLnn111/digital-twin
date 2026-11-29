@@ -19,7 +19,6 @@ import { ConnectionSettings } from "../components/ConnectionSettings";
 import { useWindV2, type LinkState } from "../context/WindV2Context";
 
 const WEATHER_URL = "https://api.open-meteo.com/v1/forecast?latitude=22.2769&longitude=113.5678&current=wind_speed_10m&timezone=Asia/Shanghai";
-const CAMERA_STREAM_URL = "http://8.138.129.114:8080/?action=stream";
 
 const LINK_META: Record<LinkState, { label: string; tone: "ok" | "warn" | "err" | "muted" }> = {
   open: { label: "已连接", tone: "ok" },
@@ -87,8 +86,8 @@ export function RealTimeData() {
 
   return (
     <div className="space-y-6">
-      {/* ========== 监控摄像头 ========== */}
-      <CameraFeed streamUrl={CAMERA_STREAM_URL} />
+      {/* ========== 监控摄像头（H.264 fMP4 · WSS） ========== */}
+      <CameraFeed />
 
       {/* ========== 顶部 Header：标题 + 连接状态 ========== */}
       <div className="flex flex-wrap items-center justify-between gap-4">

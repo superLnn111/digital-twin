@@ -9,10 +9,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
-import { Activity } from "lucide-react";
+import { Activity, Download } from "lucide-react";
 import { CHANNELS, CHANNEL_LABEL, type ChannelId, type GatewaySnapshot } from "@/lib/api/types";
 import { parseImuFrameHex, parseNsBigInt } from "@/lib/protocol/imu";
 import type { SensorRangeConfig } from "@/lib/protocol/imu";
+import { CsvExportDialog } from "./CsvExportDialog";
 
 const MAX_POINTS = 120;
 
@@ -41,6 +42,7 @@ export function ImuLivePanel({
 }) {
   const [series, setSeries] = useState<Series>(EMPTY);
   const [selected, setSelected] = useState<ChannelId>("usb-if00");
+  const [exportOpen, setExportOpen] = useState(false);
   const seen = useRef<Partial<Record<ChannelId, string>>>({});
   const firstNs = useRef<bigint | null>(null);
 
@@ -105,7 +107,7 @@ export function ImuLivePanel({
           <Activity className="h-4 w-4 text-[#47a87a]" />
           <h3 className="text-sm font-semibold text-[#47a87a]">IMU 六轴实时波形</h3>
         </div>
-        <div className="flex gap-1">
+        <div className="flex items-center gap-1">
           {CHANNELS.map((c) => (
             <button
               key={c}
@@ -119,6 +121,12 @@ export function ImuLivePanel({
               {CHANNEL_LABEL[c]}
             </button>
           ))}
+          <button
+            onClick={() => setExportOpen(true)}
+            className="ml-2 flex items-center gap-1 rounded px-2 py-1 text-xs bg-[#27684f]/20 text-[#81a898] transition-colors hover:bg-[#27684f]/40"
+          >
+            <Download className="h-3 w-3" /> 导出 CSV
+          </button>
         </div>
       </div>
 
@@ -162,6 +170,10 @@ export function ImuLivePanel({
             样本 <span className="text-[#47a87a]">{data.length}</span>
           </div>
         </div>
+      )}
+
+      {exportOpen && (
+        <CsvExportDialog initialChannel={selected} onClose={() => setExportOpen(false)} />
       )}
     </div>
   );

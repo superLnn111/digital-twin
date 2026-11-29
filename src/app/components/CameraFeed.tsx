@@ -1,96 +1,66 @@
 // ============================================================
-// CameraFeed.tsx — 监控摄像头实时画面组件
+// CameraFeed.tsx — 海康固定机位 H.264 fMP4 按需实时监控组件（v2 协议版）
 // ============================================================
-// 功能：通过 MJPEG 流展示树莓派摄像头实时画面
-//       支持连接状态检测（loading/connected/disconnected）
-//       无视频时显示占位提示，方便排障
-// 数据流：树莓派USB摄像头 → mjpg-streamer → 蒲公英4G CPE → 服务器 → 浏览器
+// 适用仓库：/var/www/digital-twin/src/app/components/CameraFeed.tsx
+// 数据链路：海康 192.168.1.64 子码流 102 (H.264 640x360@25fps)
+//          → 树莓派 5 wind-camera (按需零转码 fMP4 封装)
+//          → 云端 WSS /wind-v2/api/camera?gateway_id=rpi5 (5s 首消息鉴权 + 单分片 ACK 流控)
+//          → 浏览器原生 MSE (MediaSource) <video> 播放
+//
+// 红线约束：
+//   1. 严禁把 token 写入源码或拼入 URL 查询参数；直接复用 useWindV2() 的 settings.token。
+//   2. 生产 http://8.138.129.114 页面必须通过 cameraWsUrl() 升级连 wss://8.138.129.114/...（HTTP 80 相机路由固定 403）。
+//   3. 组件挂载时开流，卸载时立即 close WebSocket（触发树莓派自动回收空闲 FFmpeg）。
+//   4. 离线（1011）或鉴权失败（1008）时如实展示原因并提供手动「重新连接」按钮，禁止后台轮询重连。
 // ============================================================
 
-import { useEffect, useState, useRef, useCallback } from "react";
-import { Camera, Maximize, Minimize, RefreshCw, AlertCircle, Wifi, WifiOff, Settings } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AlertCircle, Camera, Maximize, Minimize, RefreshCw, Wifi, WifiOff } from "lucide-react";
+import { useWindV2 } from "../context/WindV2Context";
+import { cameraWsUrl, startCameraPlayer, type CameraStatusEvent } from "@/lib/camera/player";
 
-// ========== Props 类型 ==========
 interface CameraFeedProps {
-  streamUrl?: string;
+  /** 指定网关 ID；默认优先取当前选中的真实网关，回退 'rpi5' */
+  gatewayId?: string;
   title?: string;
 }
 
-// ========== 视频流状态枚举 ==========
-type StreamStatus = "loading" | "connected" | "disconnected";
-
 export function CameraFeed({
-  streamUrl = "http://8.138.129.114:8080/?action=stream",
-  title = "监控摄像头实时画面",
+  gatewayId,
+  title = "固定机位实时监控（H.264）",
 }: CameraFeedProps) {
-  // ----- 状态 -----
-  const [streamStatus, setStreamStatus] = useState<StreamStatus>("loading");
+  const { settings, hasToken, selectedGatewayId } = useWindV2();
+  const targetGateway = gatewayId || selectedGatewayId || "rpi5";
+
+  const [status, setStatus] = useState<CameraStatusEvent>({
+    state: "connecting",
+    message: "正在初始化视频通道…",
+  });
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
-  const [showUrlInput, setShowUrlInput] = useState(false);
-  const [customUrl, setCustomUrl] = useState(streamUrl);
-  const [activeUrl, setActiveUrl] = useState(streamUrl);
 
-  const imgRef = useRef<HTMLImageElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const retryTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const lastFrameTimeRef = useRef<number>(0);
-  const heartbeatTimerRef = useRef<NodeJS.Timeout | null>(null);
 
-  // ========== 连接检测：onLoad / onError ==========
-  const handleLoad = useCallback(() => {
-    lastFrameTimeRef.current = Date.now();
-    setStreamStatus("connected");
-    setErrorMessage("");
-  }, []);
+  const endpointUrl = cameraWsUrl(settings.apiBase, targetGateway);
 
-  const handleError = useCallback(() => {
-    setStreamStatus("disconnected");
-    setErrorMessage("无法连接到视频流，请确认摄像头已启动且CPE网络正常");
-  }, []);
-
-  // ========== 心跳检测：确保流持续更新（非静止帧） ==========
   useEffect(() => {
-    if (streamStatus !== "connected") return;
+    const el = videoRef.current;
+    if (!el) return;
+    if (!hasToken) {
+      setStatus({
+        state: "error",
+        message: "尚未配置读取 token，请先点击右上角「连接设置」填入生产只读 token",
+      });
+      return;
+    }
+    return startCameraPlayer(el, endpointUrl, settings.token, setStatus);
+  }, [endpointUrl, settings.token, hasToken, reloadNonce]);
 
-    heartbeatTimerRef.current = setInterval(() => {
-      const elapsed = Date.now() - lastFrameTimeRef.current;
-      if (elapsed > 10000) {
-        setStreamStatus("disconnected");
-        setErrorMessage("视频流已中断（超过10秒未收到新帧）");
-      }
-    }, 5000);
-
-    return () => {
-      if (heartbeatTimerRef.current) clearInterval(heartbeatTimerRef.current);
-    };
-  }, [streamStatus]);
-
-  // ========== 手动重连 ==========
   const handleReconnect = useCallback(() => {
-    setStreamStatus("loading");
-    setErrorMessage("");
+    setReloadNonce((n) => n + 1);
+  }, []);
 
-    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-
-    retryTimerRef.current = setTimeout(() => {
-      if (imgRef.current) {
-        imgRef.current.src = activeUrl + "&_t=" + Date.now();
-      }
-    }, 500);
-  }, [activeUrl]);
-
-  // ========== 应用自定义URL ==========
-  const handleApplyUrl = useCallback(() => {
-    const url = customUrl.trim();
-    if (!url) return;
-    setActiveUrl(url);
-    setShowUrlInput(false);
-    setStreamStatus("loading");
-    setErrorMessage("");
-  }, [customUrl]);
-
-  // ========== 全屏切换 ==========
   const toggleFullscreen = useCallback(() => {
     if (!document.fullscreenElement) {
       containerRef.current?.requestFullscreen().catch(() => {});
@@ -101,187 +71,114 @@ export function CameraFeed({
     }
   }, []);
 
-  // ========== 监听全屏退出（Esc键） ==========
   useEffect(() => {
     const handler = () => setIsFullscreen(!!document.fullscreenElement);
     document.addEventListener("fullscreenchange", handler);
     return () => document.removeEventListener("fullscreenchange", handler);
   }, []);
 
-  // ========== 清理 ==========
-  useEffect(() => {
-    return () => {
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-      if (heartbeatTimerRef.current) clearInterval(heartbeatTimerRef.current);
-    };
-  }, []);
+  const isPlaying = status.state === "playing";
+  const isError = status.state === "error";
 
-  // ========== 渲染 ==========
   return (
     <div
       ref={containerRef}
       className={`rounded-lg border bg-[#1a3c31]/50 overflow-hidden transition-all ${
         isFullscreen
-          ? "fixed inset-0 z-50 rounded-none border-0 bg-black"
+          ? "fixed inset-0 z-50 rounded-none border-0 bg-black flex flex-col"
           : "border-[#27684f]/30"
       }`}
     >
-      {/* ===== 标题栏 ===== */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-[#27684f]/10 bg-[#132e25]/60">
-        {/* 左侧：图标 + 标题 + 连接状态 */}
-        <div className="flex items-center gap-3">
-          <Camera className="h-5 w-5 text-[#7bb896]" />
-          <span className="text-sm font-semibold text-[#7bb896]">{title}</span>
-
-          {/* 连接状态指示器 */}
-          <div className="flex items-center text-xs px-2 py-0.5 rounded border border-[#27684f]/30 bg-[#1a3c31]/80">
-            {streamStatus === "loading" && (
-              <span className="flex items-center gap-1 text-yellow-400">
-                <div className="w-1.5 h-1.5 rounded-full bg-yellow-500 animate-pulse" />
-                检测中...
-              </span>
-            )}
-            {streamStatus === "connected" && (
-              <span className="flex items-center gap-1 text-green-400">
-                <Wifi className="h-3 w-3" />
-                视频流已连接
-              </span>
-            )}
-            {streamStatus === "disconnected" && (
-              <span className="flex items-center gap-1 text-red-400">
-                <WifiOff className="h-3 w-3" />
-                未连接
-              </span>
-            )}
-          </div>
+      {/* 标题栏 */}
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#27684f]/20 bg-[#132e25]/80">
+        <div className="flex items-center gap-2">
+          <Camera className="h-4 w-4 text-[#7bb896]" />
+          <span className="text-sm font-medium text-[#e2f1ea]">{title}</span>
+          <span className="rounded bg-[#0f251d] px-1.5 py-0.5 text-[11px] font-mono text-[#81a898]">
+            {targetGateway}
+          </span>
         </div>
 
-        {/* 右侧：操作按钮 */}
         <div className="flex items-center gap-2">
-          {/* URL配置按钮 */}
-          <button
-            onClick={() => setShowUrlInput(!showUrlInput)}
-            className="flex items-center text-xs bg-[#27684f]/10 hover:bg-[#27684f]/20 text-[#7bb896] px-2 py-1 rounded transition-colors border border-[#27684f]/30"
-            title="配置视频源地址"
+          <span
+            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-mono ${
+              isPlaying
+                ? "bg-emerald-500/15 text-emerald-300"
+                : isError
+                  ? "bg-red-500/15 text-red-300"
+                  : "bg-amber-500/15 text-amber-300"
+            }`}
           >
-            <Settings className="h-3 w-3 mr-1" />
-            {showUrlInput ? "取消" : "配置"}
+            {isPlaying ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
+            {isPlaying ? "实时推流中" : isError ? "未连接" : "握手中"}
+          </span>
+
+          <button
+            type="button"
+            onClick={handleReconnect}
+            title="手动重连相机通道"
+            className="p-1.5 rounded hover:bg-[#27684f]/20 text-[#81a898] hover:text-[#e2f1ea] transition-colors"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
           </button>
 
-          {/* 重连按钮 */}
-          {streamStatus !== "loading" && (
-            <button
-              onClick={handleReconnect}
-              className="flex items-center text-xs bg-[#27684f]/10 hover:bg-[#27684f]/20 text-[#7bb896] px-2 py-1 rounded transition-colors border border-[#27684f]/30"
-              title="重新连接视频流"
-            >
-              <RefreshCw className={`h-3 w-3 mr-1 ${streamStatus === "loading" ? "animate-spin" : ""}`} />
-              重连
-            </button>
-          )}
-
-          {/* 全屏按钮 */}
           <button
+            type="button"
             onClick={toggleFullscreen}
-            className="flex items-center text-xs bg-[#27684f]/10 hover:bg-[#27684f]/20 text-[#7bb896] px-2 py-1 rounded transition-colors border border-[#27684f]/30"
-            title={isFullscreen ? "退出全屏" : "全屏"}
+            title={isFullscreen ? "退出全屏" : "全屏查看"}
+            className="p-1.5 rounded hover:bg-[#27684f]/20 text-[#81a898] hover:text-[#e2f1ea] transition-colors"
           >
-            {isFullscreen ? (
-              <Minimize className="h-3 w-3" />
-            ) : (
-              <Maximize className="h-3 w-3" />
-            )}
+            {isFullscreen ? <Minimize className="h-3.5 w-3.5" /> : <Maximize className="h-3.5 w-3.5" />}
           </button>
         </div>
       </div>
 
-      {/* ===== URL 输入栏（展开时显示） ===== */}
-      {showUrlInput && (
-        <div className="flex items-center gap-2 px-4 py-2 bg-[#173c35]/80 border-b border-[#27684f]/10">
-          <input
-            type="text"
-            value={customUrl}
-            onChange={(e) => setCustomUrl(e.target.value)}
-            placeholder="输入MJPEG视频流地址，如 http://IP:8080/?action=stream"
-            className="flex-1 bg-[#1a3c31] border border-[#27684f]/30 rounded px-3 py-1.5 text-xs text-[#7bb896] placeholder:text-[#27684f]/30 focus:outline-none focus:border-[#7bb896]"
-            onKeyDown={(e) => e.key === "Enter" && handleApplyUrl()}
-          />
-          <button
-            onClick={handleApplyUrl}
-            className="text-xs bg-[#27684f]/20 hover:bg-[#27684f]/30 text-[#7bb896] px-3 py-1.5 rounded transition-colors border border-[#27684f]/30"
-          >
-            应用
-          </button>
-        </div>
-      )}
-
-      {/* ===== 视频画面区域 ===== */}
-      <div
-        className={`relative ${
-          isFullscreen ? "flex-1 h-[calc(100vh-53px)]" : "h-[360px]"
-        } bg-black`}
-      >
-        {/* MJPEG 流 img标签 */}
-        <img
-          ref={imgRef}
-          src={activeUrl}
-          alt="监控摄像头画面"
-          onLoad={handleLoad}
-          onError={handleError}
-          className={`w-full h-full object-contain ${
-            streamStatus === "connected" ? "block" : "hidden"
-          }`}
+      {/* 视频主体 */}
+      <div className={`relative bg-[#0a1f1a] ${isFullscreen ? "flex-1" : "aspect-video"}`}>
+        <video
+          ref={videoRef}
+          autoPlay
+          muted
+          playsInline
+          controls
+          onError={() =>
+            setStatus({ state: "error", message: "浏览器视频解码异常，请点击重新连接" })
+          }
+          className={`w-full h-full object-contain bg-black ${isPlaying ? "block" : "opacity-0"}`}
         />
 
-        {/* 加载中 / 断连占位 */}
-        {(streamStatus === "loading" || streamStatus === "disconnected") && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0a1f1a] gap-4">
-            {/* 加载状态 */}
-            {streamStatus === "loading" && (
+        {!isPlaying && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0a1f1a]/95 gap-3 px-6 text-center">
+            {isError ? (
               <>
-                <div className="h-12 w-12 animate-spin rounded-full border-2 border-[#27684f] border-t-transparent" />
-                <span className="text-[#7bb896] text-sm font-mono">正在检测视频流...</span>
-                <span className="text-[#6d8f80] text-xs font-mono">{activeUrl}</span>
+                <AlertCircle className="h-10 w-10 text-red-400/70" />
+                <span className="text-red-300 text-sm font-mono">相机通道未就绪</span>
+                <span className="text-[#81a898] text-xs max-w-md leading-relaxed">
+                  {status.message}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleReconnect}
+                  className="mt-1 inline-flex items-center text-xs bg-[#27684f]/15 hover:bg-[#27684f]/30 text-[#7bb896] px-4 py-2 rounded transition-colors border border-[#27684f]/40"
+                >
+                  <RefreshCw className="h-3 w-3 mr-1.5" /> 重新连接
+                </button>
               </>
-            )}
-
-            {/* 断连状态 */}
-            {streamStatus === "disconnected" && (
+            ) : (
               <>
-                <AlertCircle className="h-12 w-12 text-red-400/60" />
-                <span className="text-red-400 text-sm font-mono">视频流未连接</span>
-                {errorMessage && (
-                  <span className="text-[#6d8f80] text-xs text-center max-w-md leading-relaxed px-4">
-                    {errorMessage}
-                  </span>
-                )}
-                <div className="flex gap-3 mt-2">
-                  <button
-                    onClick={handleReconnect}
-                    className="flex items-center text-xs bg-[#27684f]/10 hover:bg-[#27684f]/20 text-[#7bb896] px-4 py-2 rounded transition-colors border border-[#27684f]/30"
-                  >
-                    <RefreshCw className="h-3 w-3 mr-1" /> 重新连接
-                  </button>
-                  <button
-                    onClick={() => setShowUrlInput(true)}
-                    className="flex items-center text-xs bg-[#27684f]/10 hover:bg-[#27684f]/20 text-[#7bb896] px-4 py-2 rounded transition-colors border border-[#27684f]/30"
-                  >
-                    <Settings className="h-3 w-3 mr-1" /> 配置地址
-                  </button>
-                </div>
+                <div className="h-10 w-10 animate-spin rounded-full border-2 border-[#27684f] border-t-transparent" />
+                <span className="text-[#7bb896] text-sm font-mono">{status.message}</span>
               </>
             )}
           </div>
         )}
       </div>
 
-      {/* ===== 底部状态栏 ===== */}
-      {streamStatus === "connected" && (
-        <div className="flex items-center justify-between px-4 py-1.5 border-t border-[#27684f]/10 bg-[#132e25]/60 text-xs text-[#6d8f80] font-mono">
-          <span>源地址: {activeUrl}</span>
-          <span>协议: MJPEG</span>
-        </div>
-      )}
+      {/* 底部协议状态栏 */}
+      <div className="flex items-center justify-between px-4 py-1.5 border-t border-[#27684f]/15 bg-[#132e25]/60 text-[11px] text-[#6d8f80] font-mono">
+        <span className="truncate">{endpointUrl}</span>
+        <span className="shrink-0 ml-3">WSS · H.264 fMP4 (MSE)</span>
+      </div>
     </div>
   );
 }
