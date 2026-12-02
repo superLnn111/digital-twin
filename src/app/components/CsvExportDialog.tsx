@@ -104,6 +104,8 @@ export function CsvExportDialog({ initialChannel, onClose }: Props) {
     }
   }, [settings.apiBase, settings.token, gatewayId, channel, sessionId, since, until, messageFilter, maxFrames, range]);
 
+  const handleCancel = () => abortRef.current?.abort();
+
   const busy = status === "loading";
 
   return (
