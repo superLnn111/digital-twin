@@ -48,18 +48,24 @@ export function MainMonitor() {
     const online = ch?.running === true && !!latest?.raw_hex;
     let accMagnitude: number | null = null;
     let gyroMagnitude: number | null = null;
+    let yawDeg: number | null = null;
     if (latest?.raw_hex) {
       const parsed = parseImuFrameHex(latest.raw_hex);
-      if (parsed.valid && parsed.payload.kind === "six_axis") {
-        accMagnitude = parsed.payload.accMagnitude;
-        gyroMagnitude = parsed.payload.gyroMagnitude;
+      if (parsed.valid) {
+        if (parsed.payload.kind === "six_axis") {
+          accMagnitude = parsed.payload.accMagnitude;
+          gyroMagnitude = parsed.payload.gyroMagnitude;
+        } else if (parsed.payload.kind === "attitude") {
+          yawDeg = parsed.payload.yawDeg;
+        }
       }
     }
-    return { online, accMagnitude, gyroMagnitude };
+    return { online, accMagnitude, gyroMagnitude, yawDeg };
   });
 
   const accelList = turbineSignals.map((s) => s.accMagnitude);
   const gyroList = turbineSignals.map((s) => s.gyroMagnitude);
+  const yawList = turbineSignals.map((s) => s.yawDeg);
   const turbineOnline = turbineSignals.map((s) => s.online);
 
   // v2 契约不含环境温湿度，主机温度作为温度信号；湿度暂无来源
@@ -117,6 +123,7 @@ export function MainMonitor() {
     humidity,
     accelList,
     gyroList,
+    yawList,
     turbineOnline,
   };
 

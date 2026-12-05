@@ -22,6 +22,7 @@ interface Props {
     humidity: number | null;
     accelList: (number | null)[];
     gyroList: (number | null)[];
+    yawList: (number | null)[];
     turbineOnline: boolean[];
   };
   aiAlerts?: AIAlert[];
@@ -93,6 +94,7 @@ export function CampusSandboxViewer({ defectMap, monitoringData, aiAlerts }: Pro
         humidity: monitoringData.humidity,
         accelList: monitoringData.accelList,
         gyroList: monitoringData.gyroList,
+        yawList: monitoringData.yawList,
         turbineOnline: monitoringData.turbineOnline,
       });
     }
@@ -115,7 +117,7 @@ export function CampusSandboxViewer({ defectMap, monitoringData, aiAlerts }: Pro
     <div className="relative w-full h-full">
       <iframe
         ref={iframeRef}
-        src="/campus-sandbox.html?v=76bb103d"
+        src="/campus-sandbox.html?v=yaw-mapping-v1"
         className="w-full h-full border-none"
         title="中山大学珠海校区 3D 沙盘"
       />

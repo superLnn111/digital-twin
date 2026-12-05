@@ -837,6 +837,7 @@ function makeCampusSites() {
    updateWindTurbines(dt) once per rendered frame, independently of camera motion. */
 
 var windTurbineRotors = [];
+var windTurbineYawHeads = [];
 
 function makeTestWindTurbines() {
   const site = world.getObjectByName('campus-test-site');
@@ -845,6 +846,7 @@ function makeTestWindTurbines() {
   if (existing) {
     if (!windTurbineRotors.length) existing.traverse(o => {
       if (o.userData.isWindTurbineRotor) windTurbineRotors.push(o);
+      if (o.name && o.name.indexOf('turbine-nacelle-yaw-') === 0) windTurbineYawHeads.push(o);
     });
     return windTurbineRotors;
   }
@@ -1035,6 +1037,7 @@ function makeTestWindTurbines() {
     collar.position.y = 0.12; turbine.add(collar);
     const head = new T.Group(); head.position.y = setting.height; head.rotation.y = yaw;
     head.name = 'turbine-nacelle-yaw-' + (i + 1); turbine.add(head);
+    windTurbineYawHeads.push(head);
     const nacelle = new T.Mesh(nacelleGeometry, shell);
     nacelle.position.z = 0.32; head.add(nacelle);
     for (const side of [-1, 1]) {
@@ -1088,36 +1091,44 @@ function makeTestWindTurbines() {
    实时数据界面观测到的真实风机状态保持一致（离线通道缓停至静止）。 */
 
 var turbineLive = [
-  { online: false, acc: null, gyro: null },
-  { online: false, acc: null, gyro: null },
-  { online: false, acc: null, gyro: null },
-  { online: false, acc: null, gyro: null }
+  { online: false, acc: null, gyro: null, yaw: null },
+  { online: false, acc: null, gyro: null, yaw: null },
+  { online: false, acc: null, gyro: null, yaw: null },
+  { online: false, acc: null, gyro: null, yaw: null }
 ];
 var G_STD = 9.80665;             // 1g，单位 m/s²
-var TURBINE_MIN_SPEED = 0.18;    // rad/s — 在线待机极慢空转
 var TURBINE_MAX_SPEED = 3.2;     // rad/s — 满负荷转速
 var VIB_FULL = 4.0;              // m/s² 振动（超出 1g）视为满负荷
 var OMEGA_FULL = 180.0;          // °/s 角速度视为满负荷
-var TURBINE_SMOOTH = 0.12;       // 每帧指数平滑系数
+var VIB_DEADZONE = 0.15;         // m/s² 振动死区（低于视为静止）
+var OMEGA_DEADZONE = 12.0;       // °/s 角速度死区（低于视为静止，覆盖陀螺零偏）
+var TURBINE_SMOOTH = 0.12;       // 叶片转速平滑系数
+var YAW_SMOOTH = 0.08;           // 机舱偏航平滑系数
 
 function computeTurbineSpeed(live) {
   if (!live || !live.online) return 0;
   var vib = Math.max(0, (live.acc != null ? live.acc : G_STD) - G_STD);
   var omega = live.gyro != null ? live.gyro : 0;
-  var intensity = Math.min(1, vib / VIB_FULL + omega / OMEGA_FULL);
-  return TURBINE_MIN_SPEED + intensity * (TURBINE_MAX_SPEED - TURBINE_MIN_SPEED);
+  // 死区：振动与角速度都低于阈值视为真实静止，叶片不转
+  if (vib < VIB_DEADZONE && omega < OMEGA_DEADZONE) return 0;
+  var intensity = Math.min(1,
+    Math.max(0, vib - VIB_DEADZONE) / VIB_FULL +
+    Math.max(0, omega - OMEGA_DEADZONE) / OMEGA_FULL);
+  return intensity * TURBINE_MAX_SPEED;
 }
 
 function applyTurbineSignals(d) {
   var acc = Array.isArray(d.accelList) ? d.accelList : [];
   var gyro = Array.isArray(d.gyroList) ? d.gyroList : [];
+  var yaw = Array.isArray(d.yawList) ? d.yawList : [];
   var online = Array.isArray(d.turbineOnline) ? d.turbineOnline : [];
   for (var i = 0; i < turbineLive.length; i++) {
     var live = turbineLive[i];
     if (online.length > i) live.online = !!online[i];
-    // 仅当最新帧确为六轴时刷新振动/角速度，否则沿用上一帧缓存，避免转速跳变
+    // 仅当最新帧确为对应类型时刷新，否则沿用上一帧缓存，避免跳变
     if (acc.length > i && acc[i] != null) live.acc = acc[i];
     if (gyro.length > i && gyro[i] != null) live.gyro = gyro[i];
+    if (yaw.length > i && yaw[i] != null) live.yaw = yaw[i];
   }
 }
 
@@ -1126,11 +1137,22 @@ function updateWindTurbines(dt) {
   const elapsed = Math.min(dt, 0.25), turn = Math.PI * 2;
   for (let i = 0; i < windTurbineRotors.length; i++) {
     const rotor = windTurbineRotors[i];
-    const target = computeTurbineSpeed(turbineLive[i]);
+    const live = turbineLive[i];
+    // 叶片转速：振动/角速度合成运转强度，死区以下视为静止
+    const target = computeTurbineSpeed(live);
     const current = rotor.userData.angularSpeed;
     const next = current + (target - current) * TURBINE_SMOOTH;
     rotor.userData.angularSpeed = next;
     rotor.rotation.z = (rotor.rotation.z + next * elapsed) % turn;
+    // 机舱偏航朝向：随姿态帧 yaw 实时平滑映射，传感器不动则朝向不变
+    const head = windTurbineYawHeads[i];
+    if (head && live && live.online && live.yaw != null) {
+      const targetYaw = live.yaw * Math.PI / 180;
+      let diff = targetYaw - head.rotation.y;
+      while (diff > Math.PI) diff -= turn;
+      while (diff < -Math.PI) diff += turn;
+      head.rotation.y += diff * YAW_SMOOTH;
+    }
   }
 }
 function makeRevisedHills(){
