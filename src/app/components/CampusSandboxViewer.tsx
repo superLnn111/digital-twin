@@ -21,6 +21,8 @@ interface Props {
     temperature: number | null;
     humidity: number | null;
     accelList: (number | null)[];
+    gyroList: (number | null)[];
+    turbineOnline: boolean[];
   };
   aiAlerts?: AIAlert[];
 }
@@ -90,6 +92,8 @@ export function CampusSandboxViewer({ defectMap, monitoringData, aiAlerts }: Pro
         temperature: monitoringData.temperature,
         humidity: monitoringData.humidity,
         accelList: monitoringData.accelList,
+        gyroList: monitoringData.gyroList,
+        turbineOnline: monitoringData.turbineOnline,
       });
     }
   }, [monitoringData, ready, postToSandbox]);

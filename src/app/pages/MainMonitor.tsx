@@ -38,14 +38,29 @@ export function MainMonitor() {
   const [defectMap, setDefectMap] = useState<Record<number, { bladeIndex: number; type: string }>>({});
   const aiWsRef = useRef<WebSocket | null>(null);
 
-  // ── 从 v2 网关快照推导 4 路 IMU 加速度幅值（六轴 raw_hex 解析） ──
-  const accelList = CHANNELS.map((c) => {
-    const latest = snapshot?.status?.channels?.[c]?.latest;
-    if (!latest?.raw_hex) return null;
-    const parsed = parseImuFrameHex(latest.raw_hex);
-    if (!parsed.valid || parsed.payload.kind !== "six_axis") return null;
-    return parsed.payload.accMagnitude;
+  // ── 从 v2 网关快照推导 4 路 IMU 实时信号（六轴 raw_hex 解析） ──
+  // 每路通道产出：在线状态、加速度幅值、角速度幅值。
+  // 4 台风机（WT-01..04）与 4 路通道（usb-if00/02/04/06）一一对应，
+  // 由沙盘端据此动态映射转速，替代硬编码固定转速。
+  const turbineSignals = CHANNELS.map((c) => {
+    const ch = snapshot?.status?.channels?.[c];
+    const latest = ch?.latest;
+    const online = ch?.running === true && !!latest?.raw_hex;
+    let accMagnitude: number | null = null;
+    let gyroMagnitude: number | null = null;
+    if (latest?.raw_hex) {
+      const parsed = parseImuFrameHex(latest.raw_hex);
+      if (parsed.valid && parsed.payload.kind === "six_axis") {
+        accMagnitude = parsed.payload.accMagnitude;
+        gyroMagnitude = parsed.payload.gyroMagnitude;
+      }
+    }
+    return { online, accMagnitude, gyroMagnitude };
   });
+
+  const accelList = turbineSignals.map((s) => s.accMagnitude);
+  const gyroList = turbineSignals.map((s) => s.gyroMagnitude);
+  const turbineOnline = turbineSignals.map((s) => s.online);
 
   // v2 契约不含环境温湿度，主机温度作为温度信号；湿度暂无来源
   const temperature = host?.cpuTempC ?? null;
@@ -101,6 +116,8 @@ export function MainMonitor() {
     temperature,
     humidity,
     accelList,
+    gyroList,
+    turbineOnline,
   };
 
   // 网关在线状态（v2 语义：online = 5s 内有上报）
