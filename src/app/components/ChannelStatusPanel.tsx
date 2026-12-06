@@ -6,7 +6,7 @@
 // ============================================================
 
 import { Activity, Gauge, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
-import { CHANNELS, CHANNEL_LABEL, type ChannelId, type GatewaySnapshot } from "@/lib/api/types";
+import { DISPLAY_ORDER, CHANNEL_LABEL, type ChannelId, type GatewaySnapshot } from "@/lib/api/types";
 import { parseImuFrameHex } from "@/lib/protocol/imu";
 import { parseNs } from "@/lib/utils/ns";
 import type { ChannelQualityView } from "../context/WindV2Context";
@@ -155,7 +155,7 @@ export function ChannelStatusPanel({
         <span className="text-xs text-[#6d8f80]">网关 {snapshot?.gateway_id ?? "未选择"}</span>
       </div>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {CHANNELS.map((c) => (
+        {DISPLAY_ORDER.map((c) => (
           <ChannelCard key={c} channel={c} snapshot={snapshot} quality={quality[c] ?? null} nowNs={nowNs} />
         ))}
       </div>

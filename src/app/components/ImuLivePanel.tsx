@@ -10,7 +10,7 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
 import { Activity, Download } from "lucide-react";
-import { CHANNELS, CHANNEL_LABEL, type ChannelId, type GatewaySnapshot } from "@/lib/api/types";
+import { CHANNELS, DISPLAY_ORDER, CHANNEL_LABEL, type ChannelId, type GatewaySnapshot } from "@/lib/api/types";
 import { parseImuFrameHex, parseNsBigInt } from "@/lib/protocol/imu";
 import type { SensorRangeConfig } from "@/lib/protocol/imu";
 import { CsvExportDialog } from "./CsvExportDialog";
@@ -41,7 +41,7 @@ export function ImuLivePanel({
   range: SensorRangeConfig;
 }) {
   const [series, setSeries] = useState<Series>(EMPTY);
-  const [selected, setSelected] = useState<ChannelId>("usb-if00");
+  const [selected, setSelected] = useState<ChannelId>(DISPLAY_ORDER[0]);
   const [exportOpen, setExportOpen] = useState(false);
   const seen = useRef<Partial<Record<ChannelId, string>>>({});
   const firstNs = useRef<bigint | null>(null);
@@ -108,7 +108,7 @@ export function ImuLivePanel({
           <h3 className="text-sm font-semibold text-[#47a87a]">IMU 六轴实时波形</h3>
         </div>
         <div className="flex items-center gap-1">
-          {CHANNELS.map((c) => (
+          {DISPLAY_ORDER.map((c) => (
             <button
               key={c}
               onClick={() => setSelected(c)}

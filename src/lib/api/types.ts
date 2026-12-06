@@ -10,6 +10,13 @@ export const CHANNEL_LABEL: Record<ChannelId, string> = {
   'usb-if06': 'T4',
 };
 
+/**
+ * 统一显示顺序：从摄像头看向风机（现场），从左到右 = 现场4号→3号→2号→1号。
+ * 对应通道：T2(usb-if02, 现场4号) → T4(usb-if06, 现场3号) → T3(usb-if04, 现场2号) → T1(usb-if00, 现场1号)。
+ * 3D 沙盘空间布局与实时数据面板排列均按此顺序，保证与现场编排完全一致。
+ */
+export const DISPLAY_ORDER = ['usb-if02', 'usb-if06', 'usb-if04', 'usb-if00'] as const;
+
 export interface LatestFrame {
   utc_ns: string;
   monotonic_ns?: string;

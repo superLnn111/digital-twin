@@ -3,6 +3,7 @@ import { Suspense, lazy } from "react";
 import { useEffect, useState, useRef } from "react";
 import { useWindV2 } from "../context/WindV2Context";
 import { parseImuFrameHex } from "@/lib/protocol/imu";
+import { DISPLAY_ORDER } from "@/lib/api/types";
 
 const CampusSandboxViewer = lazy(() => import("../components/CampusSandboxViewer").then(m => ({ default: m.CampusSandboxViewer })));
 
@@ -39,14 +40,13 @@ export function MainMonitor() {
 
   // ── 从 v2 网关快照推导 4 路 IMU 实时信号（六轴 raw_hex 解析） ──
   // 每路通道产出：在线状态、加速度幅值、角速度幅值、姿态角。
-  // 3D 沙盘「图像号」显示顺序（从摄像头看向风机，从左到右）：
-  //   图像1 = T4(usb-if06, 现场3号)
-  //   图像2 = T3(usb-if04, 现场2号)
-  //   图像3 = T2(usb-if02, 现场4号)
+  // 统一显示顺序 DISPLAY_ORDER（从摄像头看向风机，从左到右 = 现场4→3→2→1）：
+  //   图像1 = T2(usb-if02, 现场4号)
+  //   图像2 = T4(usb-if06, 现场3号)
+  //   图像3 = T3(usb-if04, 现场2号)
   //   图像4 = T1(usb-if00, 现场1号)
-  // 这里仅重排 3D 图像的显示顺序；实时数据面板仍按 T1..T4 原始通道展示。
-  const TURBINE_DISPLAY_CHANNELS = ['usb-if06', 'usb-if04', 'usb-if02', 'usb-if00'] as const;
-  const turbineSignals = TURBINE_DISPLAY_CHANNELS.map((c) => {
+  // 该顺序与实时数据面板（通道状态 / 波形）排列完全一致，三者已统一。
+  const turbineSignals = DISPLAY_ORDER.map((c) => {
     const ch = snapshot?.status?.channels?.[c];
     const latest = ch?.latest;
     const online = ch?.running === true && !!latest?.raw_hex;
