@@ -1082,13 +1082,13 @@ function makeTestWindTurbines() {
 }
 
 /* ---- 实时风机状态映射 ----
-   4 台运行风机（WT-01..WT-04）与 4 路 IMU 通道
-   （usb-if00 / usb-if02 / usb-if04 / usb-if06）一一对应。
-   每路通道最近一帧六轴数据提供：
-     - accMagnitude（m/s²）：超出 1g 的部分视为振动强度
-     - gyroMagnitude（°/s）：角速度幅值
-   两者合成 0..1 的「运转强度」来驱动叶片转速，使虚拟风机与
-   实时数据界面观测到的真实风机状态保持一致（离线通道缓停至静止）。 */
+   4 台运行风机与 4 路 IMU 通道按「图像号」重排后一一对应
+   （图像1=T4, 图像2=T3, 图像3=T2, 图像4=T1）。
+   每路通道最近一帧六轴数据提供 accMagnitude（m/s²）：
+   超出 1g 的部分视为振动强度，仅由振动驱动叶片转速。
+   机舱左右转圈（偏航）产生的角速度不参与叶片转速计算，
+   与叶片转动完全独立，避免「转圈」被误映射成「叶片转动」。
+   （离线通道缓停至静止。） */
 
 var turbineLive = [
   { online: false, acc: null, gyro: null },
@@ -1099,20 +1099,16 @@ var turbineLive = [
 var G_STD = 9.80665;             // 1g，单位 m/s²
 var TURBINE_MAX_SPEED = 3.2;     // rad/s — 满负荷转速
 var VIB_FULL = 4.0;              // m/s² 振动（超出 1g）视为满负荷
-var OMEGA_FULL = 180.0;          // °/s 角速度视为满负荷
 var VIB_DEADZONE = 0.15;         // m/s² 振动死区（低于视为静止）
-var OMEGA_DEADZONE = 12.0;       // °/s 角速度死区（低于视为静止，覆盖陀螺零偏）
 var TURBINE_SMOOTH = 0.12;       // 叶片转速平滑系数
 
 function computeTurbineSpeed(live) {
   if (!live || !live.online) return 0;
   var vib = Math.max(0, (live.acc != null ? live.acc : G_STD) - G_STD);
-  var omega = live.gyro != null ? live.gyro : 0;
-  // 死区：振动与角速度都低于阈值视为真实静止，叶片不转
-  if (vib < VIB_DEADZONE && omega < OMEGA_DEADZONE) return 0;
-  var intensity = Math.min(1,
-    Math.max(0, vib - VIB_DEADZONE) / VIB_FULL +
-    Math.max(0, omega - OMEGA_DEADZONE) / OMEGA_FULL);
+  // 叶片转速仅由振动（加速度幅值）驱动；
+  // 机舱左右转圈（偏航）不参与，避免与叶片转动混淆。
+  if (vib < VIB_DEADZONE) return 0;
+  var intensity = Math.min(1, (vib - VIB_DEADZONE) / VIB_FULL);
   return intensity * TURBINE_MAX_SPEED;
 }
 
