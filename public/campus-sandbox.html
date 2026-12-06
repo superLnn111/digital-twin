@@ -923,7 +923,7 @@ function makeTestWindTurbines() {
   const shaftGeometry = new T.CylinderGeometry(0.23, 0.23, 0.9, 12);
   shaftGeometry.rotateX(Math.PI / 2);
 
-  const yaw = 0.22;
+  const yaw = 0; // 机舱初始朝向正对摄像头（摄像头位于试验台 -Z 方向）
   const benchY = 2.2;
   const turbineHeights = [18.8, 20, 19.3, 21.5];
   const avgHeight = (turbineHeights[0] + turbineHeights[1] + turbineHeights[2] + turbineHeights[3]) / 4;
@@ -1091,10 +1091,10 @@ function makeTestWindTurbines() {
    实时数据界面观测到的真实风机状态保持一致（离线通道缓停至静止）。 */
 
 var turbineLive = [
-  { online: false, acc: null, gyro: null, yaw: null },
-  { online: false, acc: null, gyro: null, yaw: null },
-  { online: false, acc: null, gyro: null, yaw: null },
-  { online: false, acc: null, gyro: null, yaw: null }
+  { online: false, acc: null, gyro: null, yaw: null, yaw0: null },
+  { online: false, acc: null, gyro: null, yaw: null, yaw0: null },
+  { online: false, acc: null, gyro: null, yaw: null, yaw0: null },
+  { online: false, acc: null, gyro: null, yaw: null, yaw0: null }
 ];
 var G_STD = 9.80665;             // 1g，单位 m/s²
 var TURBINE_MAX_SPEED = 3.2;     // rad/s — 满负荷转速
@@ -1128,7 +1128,11 @@ function applyTurbineSignals(d) {
     // 仅当最新帧确为对应类型时刷新，否则沿用上一帧缓存，避免跳变
     if (acc.length > i && acc[i] != null) live.acc = acc[i];
     if (gyro.length > i && gyro[i] != null) live.gyro = gyro[i];
-    if (yaw.length > i && yaw[i] != null) live.yaw = yaw[i];
+    if (yaw.length > i && yaw[i] != null) {
+      // 首次收到的 yaw 作为「正对摄像头」的标定基准（现场已把风机调正）
+      if (live.yaw0 == null) live.yaw0 = yaw[i];
+      live.yaw = yaw[i];
+    }
   }
 }
 
@@ -1144,10 +1148,14 @@ function updateWindTurbines(dt) {
     const next = current + (target - current) * TURBINE_SMOOTH;
     rotor.userData.angularSpeed = next;
     rotor.rotation.z = (rotor.rotation.z + next * elapsed) % turn;
-    // 机舱偏航朝向：随姿态帧 yaw 实时平滑映射，传感器不动则朝向不变
+    // 机舱偏航朝向：yaw 相对标定基准（正对摄像头）的转动量映射，基准状态朝向为 0
     const head = windTurbineYawHeads[i];
-    if (head && live && live.online && live.yaw != null) {
-      const targetYaw = live.yaw * Math.PI / 180;
+    if (head && live && live.online && live.yaw != null && live.yaw0 != null) {
+      // 相对标定基准的转动量（度），做最短角差避免 ±180° 环绕跳变
+      let relDeg = live.yaw - live.yaw0;
+      while (relDeg > 180) relDeg -= 360;
+      while (relDeg < -180) relDeg += 360;
+      const targetYaw = relDeg * Math.PI / 180;
       let diff = targetYaw - head.rotation.y;
       while (diff > Math.PI) diff -= turn;
       while (diff < -Math.PI) diff += turn;
