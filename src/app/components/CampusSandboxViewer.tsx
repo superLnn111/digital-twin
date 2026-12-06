@@ -117,7 +117,7 @@ export function CampusSandboxViewer({ defectMap, monitoringData, aiAlerts }: Pro
     <div className="relative w-full h-full">
       <iframe
         ref={iframeRef}
-        src="/campus-sandbox.html?v=yaw-calib-v1"
+        src="/campus-sandbox.html?v=fixed-heading-v1"
         className="w-full h-full border-none"
         title="中山大学珠海校区 3D 沙盘"
       />

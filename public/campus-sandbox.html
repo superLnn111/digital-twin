@@ -1091,10 +1091,10 @@ function makeTestWindTurbines() {
    实时数据界面观测到的真实风机状态保持一致（离线通道缓停至静止）。 */
 
 var turbineLive = [
-  { online: false, acc: null, gyro: null, yaw: null, yaw0: null },
-  { online: false, acc: null, gyro: null, yaw: null, yaw0: null },
-  { online: false, acc: null, gyro: null, yaw: null, yaw0: null },
-  { online: false, acc: null, gyro: null, yaw: null, yaw0: null }
+  { online: false, acc: null, gyro: null },
+  { online: false, acc: null, gyro: null },
+  { online: false, acc: null, gyro: null },
+  { online: false, acc: null, gyro: null }
 ];
 var G_STD = 9.80665;             // 1g，单位 m/s²
 var TURBINE_MAX_SPEED = 3.2;     // rad/s — 满负荷转速
@@ -1103,7 +1103,6 @@ var OMEGA_FULL = 180.0;          // °/s 角速度视为满负荷
 var VIB_DEADZONE = 0.15;         // m/s² 振动死区（低于视为静止）
 var OMEGA_DEADZONE = 12.0;       // °/s 角速度死区（低于视为静止，覆盖陀螺零偏）
 var TURBINE_SMOOTH = 0.12;       // 叶片转速平滑系数
-var YAW_SMOOTH = 0.08;           // 机舱偏航平滑系数
 
 function computeTurbineSpeed(live) {
   if (!live || !live.online) return 0;
@@ -1120,7 +1119,6 @@ function computeTurbineSpeed(live) {
 function applyTurbineSignals(d) {
   var acc = Array.isArray(d.accelList) ? d.accelList : [];
   var gyro = Array.isArray(d.gyroList) ? d.gyroList : [];
-  var yaw = Array.isArray(d.yawList) ? d.yawList : [];
   var online = Array.isArray(d.turbineOnline) ? d.turbineOnline : [];
   for (var i = 0; i < turbineLive.length; i++) {
     var live = turbineLive[i];
@@ -1128,11 +1126,6 @@ function applyTurbineSignals(d) {
     // 仅当最新帧确为对应类型时刷新，否则沿用上一帧缓存，避免跳变
     if (acc.length > i && acc[i] != null) live.acc = acc[i];
     if (gyro.length > i && gyro[i] != null) live.gyro = gyro[i];
-    if (yaw.length > i && yaw[i] != null) {
-      // 首次收到的 yaw 作为「正对摄像头」的标定基准（现场已把风机调正）
-      if (live.yaw0 == null) live.yaw0 = yaw[i];
-      live.yaw = yaw[i];
-    }
   }
 }
 
@@ -1148,19 +1141,8 @@ function updateWindTurbines(dt) {
     const next = current + (target - current) * TURBINE_SMOOTH;
     rotor.userData.angularSpeed = next;
     rotor.rotation.z = (rotor.rotation.z + next * elapsed) % turn;
-    // 机舱偏航朝向：yaw 相对标定基准（正对摄像头）的转动量映射，基准状态朝向为 0
-    const head = windTurbineYawHeads[i];
-    if (head && live && live.online && live.yaw != null && live.yaw0 != null) {
-      // 相对标定基准的转动量（度），做最短角差避免 ±180° 环绕跳变
-      let relDeg = live.yaw - live.yaw0;
-      while (relDeg > 180) relDeg -= 360;
-      while (relDeg < -180) relDeg += 360;
-      const targetYaw = relDeg * Math.PI / 180;
-      let diff = targetYaw - head.rotation.y;
-      while (diff > Math.PI) diff -= turn;
-      while (diff < -Math.PI) diff += turn;
-      head.rotation.y += diff * YAW_SMOOTH;
-    }
+    // 机舱朝向固定为正对摄像头（平行朝前）：
+    // IMU 磁力计 yaw 存在持续漂移，无法可靠映射朝向，故保持初始朝向 0（机舱 -Z 轴指向摄像头）。
   }
 }
 function makeRevisedHills(){
