@@ -1071,6 +1071,44 @@ function makeTestWindTurbines() {
     if (landmark) object.userData.landmark = landmark;
     pickables.push(object);
   });
+
+  // 地面编号铭牌：在每台风机正前方的试验台上平铺 1号~4号，直观对应从左到右的编号。
+  if (typeof document !== 'undefined') {
+    for (let i = 0; i < defaults.length; i++) {
+      const numCanvas = document.createElement('canvas');
+      numCanvas.width = 256; numCanvas.height = 256;
+      const numCtx = numCanvas.getContext('2d');
+      if (!numCtx) continue;
+      numCtx.fillStyle = 'rgba(31, 91, 70, 0.22)';
+      numCtx.fillRect(0, 0, 256, 256);
+      numCtx.fillStyle = '#f7fbf7';
+      numCtx.strokeStyle = '#1f5b46';
+      numCtx.lineWidth = 10;
+      numCtx.beginPath();
+      numCtx.arc(128, 128, 104, 0, Math.PI * 2);
+      numCtx.fill();
+      numCtx.stroke();
+      numCtx.fillStyle = '#1f5b46';
+      numCtx.textAlign = 'center';
+      numCtx.textBaseline = 'middle';
+      numCtx.font = 'bold 92px "Microsoft YaHei", sans-serif';
+      numCtx.fillText((i + 1) + '号', 128, 132);
+      const numTex = new T.CanvasTexture(numCanvas);
+      numTex.colorSpace = T.SRGBColorSpace;
+      const plaque = new T.Mesh(
+        new T.PlaneGeometry(6.5, 6.5),
+        new T.MeshBasicMaterial({ map: numTex, transparent: true, depthWrite: false })
+      );
+      plaque.rotation.x = -Math.PI / 2;
+      plaque.position.set(defaults[i].x, turbBaseY + 0.15, turbBaseZ - 2.2);
+      plaque.name = 'turbine-number-plaque-' + (i + 1);
+      plaque.userData = { kind: 'turbine-number-plaque', turbineIndex: i + 1 };
+      plaque.castShadow = false;
+      plaque.receiveShadow = false;
+      group.add(plaque);
+    }
+  }
+
   group.userData.turbines = records;
   site.userData.windTurbineCount = 4;
   site.userData.operatingWindTurbines = true;
