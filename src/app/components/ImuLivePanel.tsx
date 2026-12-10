@@ -10,7 +10,7 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
 import { Activity, Download } from "lucide-react";
-import { CHANNELS, DISPLAY_ORDER, CHANNEL_LABEL, type ChannelId, type GatewaySnapshot } from "@/lib/api/types";
+import { CHANNELS, DISPLAY_ORDER, TURBINE_NO, type ChannelId, type GatewaySnapshot } from "@/lib/api/types";
 import { parseImuFrameHex, parseNsBigInt } from "@/lib/protocol/imu";
 import type { SensorRangeConfig } from "@/lib/protocol/imu";
 import { CsvExportDialog } from "./CsvExportDialog";
@@ -118,7 +118,7 @@ export function ImuLivePanel({
                   : "bg-[#27684f]/20 text-[#81a898] hover:bg-[#27684f]/40"
               }`}
             >
-              {CHANNEL_LABEL[c]}
+              {TURBINE_NO[c]}
             </button>
           ))}
           <button

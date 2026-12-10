@@ -17,6 +17,18 @@ export const CHANNEL_LABEL: Record<ChannelId, string> = {
  */
 export const DISPLAY_ORDER = ['usb-if02', 'usb-if06', 'usb-if04', 'usb-if00'] as const;
 
+/**
+ * 风机编号（重新编号）：从摄像头看向风机，从左到右 = 1号→2号→3号→4号。
+ * 1号=T2(usb-if02)  2号=T4(usb-if06)  3号=T3(usb-if04)  4号=T1(usb-if00)
+ * 用于 3D 模型标签、实时数据面板等所有界面的统一编号展示。
+ */
+export const TURBINE_NO: Record<ChannelId, string> = {
+  'usb-if00': '4号',
+  'usb-if02': '1号',
+  'usb-if04': '3号',
+  'usb-if06': '2号',
+};
+
 export interface LatestFrame {
   utc_ns: string;
   monotonic_ns?: string;

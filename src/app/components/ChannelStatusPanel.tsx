@@ -6,7 +6,7 @@
 // ============================================================
 
 import { Activity, Gauge, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
-import { DISPLAY_ORDER, CHANNEL_LABEL, type ChannelId, type GatewaySnapshot } from "@/lib/api/types";
+import { DISPLAY_ORDER, TURBINE_NO, type ChannelId, type GatewaySnapshot } from "@/lib/api/types";
 import { parseImuFrameHex } from "@/lib/protocol/imu";
 import { parseNs } from "@/lib/utils/ns";
 import type { ChannelQualityView } from "../context/WindV2Context";
@@ -56,7 +56,7 @@ function ChannelCard({ channel, snapshot, quality, nowNs }: ChannelCardProps) {
       {/* 标题行 */}
       <div className="mb-2 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-[#d6e8d8]">{CHANNEL_LABEL[channel]}</span>
+          <span className="text-sm font-semibold text-[#d6e8d8]">{TURBINE_NO[channel]}</span>
           <span className="text-xs font-mono text-[#6d8f80]">{channel}</span>
         </div>
         {running === true ? (
