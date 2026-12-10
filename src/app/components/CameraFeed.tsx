@@ -15,9 +15,14 @@
 // ============================================================
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Camera, Maximize, Minimize, RefreshCw, Wifi, WifiOff } from "lucide-react";
+import { AlertCircle, Camera, Circle, Maximize, Minimize, RefreshCw, Square, Wifi, WifiOff } from "lucide-react";
 import { useWindV2 } from "../context/WindV2Context";
-import { cameraWsUrl, startCameraPlayer, type CameraStatusEvent } from "@/lib/camera/player";
+import {
+  cameraWsUrl,
+  startCameraPlayer,
+  type CameraPlayerController,
+  type CameraStatusEvent,
+} from "@/lib/camera/player";
 
 interface CameraFeedProps {
   /** 指定网关 ID；默认优先取当前选中的真实网关，回退 'rpi5' */
@@ -38,9 +43,13 @@ export function CameraFeed({
   });
   const [reloadNonce, setReloadNonce] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [recordError, setRecordError] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const playerRef = useRef<CameraPlayerController | null>(null);
 
   const endpointUrl = cameraWsUrl(settings.apiBase, targetGateway);
 
@@ -54,10 +63,69 @@ export function CameraFeed({
       });
       return;
     }
-    return startCameraPlayer(el, endpointUrl, settings.token, setStatus);
+    const controller = startCameraPlayer(el, endpointUrl, settings.token, setStatus);
+    playerRef.current = controller;
+    return () => {
+      playerRef.current = null;
+      controller.dispose();
+    };
   }, [endpointUrl, settings.token, hasToken, reloadNonce]);
 
+  useEffect(() => {
+    if (!recording) {
+      setRecordSeconds(0);
+      return;
+    }
+    const startedAt = Date.now();
+    setRecordSeconds(0);
+    const timer = window.setInterval(() => {
+      setRecordSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [recording]);
+
+  const formatSeconds = useCallback(
+    (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`,
+    []
+  );
+
+  const downloadRecording = useCallback(
+    (blob: Blob) => {
+      const url = URL.createObjectURL(blob);
+      const ts = new Date().toISOString().replace(/[:.]/g, "-");
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `camera-${targetGateway}-${ts}.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+    [targetGateway]
+  );
+
+  const toggleRecording = useCallback(() => {
+    const controller = playerRef.current;
+    if (!controller) return;
+    if (recording) {
+      const blob = controller.stopRecording();
+      setRecording(false);
+      if (blob) {
+        setRecordError(null);
+        downloadRecording(blob);
+      } else {
+        setRecordError("录制时长过短，未捕获到有效视频分片，请重新录制");
+      }
+    } else {
+      setRecordError(null);
+      controller.startRecording();
+      setRecording(true);
+    }
+  }, [recording, downloadRecording]);
+
   const handleReconnect = useCallback(() => {
+    setRecording(false);
+    setRecordError(null);
     setReloadNonce((n) => n + 1);
   }, []);
 
@@ -115,6 +183,30 @@ export function CameraFeed({
 
           <button
             type="button"
+            onClick={toggleRecording}
+            disabled={!isPlaying}
+            title={recording ? "停止并下载当前录制的视频" : "录制当前观看的实时画面并下载"}
+            className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-xs font-mono transition-colors ${
+              recording
+                ? "bg-red-500/20 text-red-300 hover:bg-red-500/30"
+                : "bg-[#27684f]/15 text-[#7bb896] hover:bg-[#27684f]/30 disabled:opacity-40 disabled:cursor-not-allowed"
+            }`}
+          >
+            {recording ? (
+              <>
+                <Square className="h-3 w-3" />
+                {formatSeconds(recordSeconds)}
+              </>
+            ) : (
+              <>
+                <Circle className="h-3 w-3" />
+                录制
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={handleReconnect}
             title="手动重连相机通道"
             className="p-1.5 rounded hover:bg-[#27684f]/20 text-[#81a898] hover:text-[#e2f1ea] transition-colors"
@@ -133,6 +225,12 @@ export function CameraFeed({
         </div>
       </div>
 
+      {recordError && (
+        <div className="px-4 py-1.5 border-b border-red-500/20 bg-red-500/10 text-red-300 text-xs font-mono">
+          {recordError}
+        </div>
+      )}
+
       {/* 视频主体 */}
       <div className={`relative bg-[#0a1f1a] ${isFullscreen ? "flex-1" : "aspect-video"}`}>
         <video
@@ -146,6 +244,13 @@ export function CameraFeed({
           }
           className={`w-full h-full object-contain bg-black ${isPlaying ? "block" : "opacity-0"}`}
         />
+
+        {recording && (
+          <div className="absolute top-2 left-2 z-10 flex items-center gap-1.5 rounded bg-red-500/85 px-2 py-0.5 text-[11px] font-mono text-white pointer-events-none">
+            <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+            REC {formatSeconds(recordSeconds)}
+          </div>
+        )}
 
         {!isPlaying && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0a1f1a]/95 gap-3 px-6 text-center">

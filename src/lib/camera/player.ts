@@ -66,20 +66,28 @@ export interface CameraStatusEvent {
   closeCode?: number;
 }
 
+export interface CameraPlayerController {
+  dispose: () => void;
+  /** 开始录制当前观看的实时流（原始 fMP4 分片，无损保存为 MP4）。 */
+  startRecording: () => void;
+  /** 停止录制并返回已录制的 MP4 Blob；无有效数据时返回 null。 */
+  stopRecording: () => Blob | null;
+}
+
 export function startCameraPlayer(
   video: HTMLVideoElement,
   url: string,
   token: string,
   onStatus: (ev: CameraStatusEvent) => void,
   factory?: SocketFactory
-): () => void {
+): CameraPlayerController {
   if (!token.trim()) {
     onStatus({ state: 'error', message: '请先在连接设置中填写生产只读 token（勿使用本地默认 wind-dev-token）' });
-    return () => {};
+    return { dispose: () => {}, startRecording: () => {}, stopRecording: () => null };
   }
   if (typeof MediaSource === 'undefined') {
     onStatus({ state: 'error', message: '此浏览器不支持 MSE 实时视频（iOS Safari 等请改用桌面 Chrome/Edge）' });
-    return () => {};
+    return { dispose: () => {}, startRecording: () => {}, stopRecording: () => null };
   }
   const source = new MediaSource();
   const objectUrl = URL.createObjectURL(source);
@@ -93,6 +101,11 @@ export function startCameraPlayer(
   let appending: CameraFrame | null = null;
   let operation: 'append' | 'remove' | null = null;
   let socket: ReturnType<typeof openAuthedSocket> | null = null;
+  // 保留初始分片（ftyp+moov），保证中途开始录制时仍能生成可独立播放的 MP4。
+  let initSegment: CameraFrame | null = null;
+  let recording = false;
+  let recordHasInit = false;
+  const recordChunks: Blob[] = [];
 
   const fail = (message: string, closeCode?: number) => {
     if (stopped) return;
@@ -173,10 +186,18 @@ export function startCameraPlayer(
             ) {
               throw new Error();
             }
-            if (frame.kind === 0) initialized = true;
-            else lastSeq = frame.seq;
+            if (frame.kind === 0) {
+              initialized = true;
+              initSegment = frame;
+            } else {
+              lastSeq = frame.seq;
+            }
             pending = frame;
             pump();
+            if (recording) {
+              recordChunks.push(new Blob([frame.data]));
+              if (frame.kind === 0) recordHasInit = true;
+            }
           } catch {
             fail('相机分片顺序或大小无效');
           }
@@ -196,18 +217,38 @@ export function startCameraPlayer(
   };
   source.addEventListener('sourceopen', opened, { once: true });
   onStatus({ state: 'connecting', message: '正在连接相机通道…' });
-  return () => {
-    stopped = true;
-    socket?.close();
-    source.removeEventListener('sourceopen', opened);
-    if (buffer) {
-      buffer.removeEventListener('updateend', updated);
-      buffer.removeEventListener('error', bufferError);
-      if (source.readyState === 'open') buffer.abort();
-    }
-    video.pause();
-    video.removeAttribute('src');
-    video.load();
-    URL.revokeObjectURL(objectUrl);
+  return {
+    dispose() {
+      stopped = true;
+      recording = false;
+      recordChunks.length = 0;
+      socket?.close();
+      source.removeEventListener('sourceopen', opened);
+      if (buffer) {
+        buffer.removeEventListener('updateend', updated);
+        buffer.removeEventListener('error', bufferError);
+        if (source.readyState === 'open') buffer.abort();
+      }
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(objectUrl);
+    },
+    startRecording() {
+      if (stopped || recording) return;
+      recordChunks.length = 0;
+      recordHasInit = false;
+      if (initSegment) {
+        recordChunks.push(new Blob([initSegment.data]));
+        recordHasInit = true;
+      }
+      recording = true;
+    },
+    stopRecording() {
+      if (!recording) return null;
+      recording = false;
+      if (!recordHasInit || recordChunks.length < 2) return null;
+      return new Blob(recordChunks, { type: 'video/mp4' });
+    },
   };
 }
