@@ -8,7 +8,7 @@ import { DISPLAY_ORDER } from "@/lib/api/types";
 const CampusSandboxViewer = lazy(() => import("../components/CampusSandboxViewer").then(m => ({ default: m.CampusSandboxViewer })));
 
 // ========== 2. 常量配置 ==========
-const AI_WS_URL = "ws://8.138.129.114/ws";
+const AI_WS_URL = "ws://8.138.129.114:8000/ws";
 const WEATHER_URL = "https://api.open-meteo.com/v1/forecast?latitude=22.2769&longitude=113.5678&current=wind_speed_10m&timezone=Asia/Shanghai";
 
 // ========== 3. 类型定义 ==========
