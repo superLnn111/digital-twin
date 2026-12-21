@@ -5,3 +5,4 @@ result/
 *.pt
 *.pickle
 data/*
+!deploy/dann_model.pth

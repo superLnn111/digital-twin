@@ -55,19 +55,17 @@ import { useDiagnosis } from "../context/DiagnosisContext";
 // CLASS_LABELS — 数字类别编号 → 中文名称的映射表
 // Record<number, string> = key是数字，value是字符串
 const CLASS_LABELS: Record<number, string> = {
-  0: "叶片裂纹",
-  1: "正常",
-  2: "异物/挂冰",
-  3: "轴承故障",
+  0: "正常",
+  1: "质量块",
+  2: "轴承故障",
 };
 
 // CLASS_COLORS — 每个类别对应的颜色（用于圆点和进度条）
-// 红=裂纹(危险), 绿=正常(安全), 黄=挂冰(警告), 橙=轴承(关注)
+// 绿=正常(安全), 黄=质量块(警告), 橙=轴承故障(关注)
 const CLASS_COLORS: Record<number, string> = {
-  0: "#ef4444",  // 红色 — 叶片裂纹
-  1: "#22c55e",  // 绿色 — 正常
-  2: "#eab308",  // 黄色 — 异物/挂冰
-  3: "#f97316",  // 橙色 — 轴承故障
+  0: "#22c55e",  // 绿色 — 正常
+  1: "#eab308",  // 黄色 — 质量块
+  2: "#f97316",  // 橙色 — 轴承故障
 };
 
 // DOMAIN_METRICS — 有光/无光两种工况下的模型性能指标
@@ -289,7 +287,7 @@ export function AIDiagnosis() {
               <div className="flex items-center justify-between">
                 <span className="text-[#81a898]">分类器输出</span>
                 <span className="text-[#5dba88] font-mono">
-                  [{CLASS_LABELS[0]}: 0.02, {CLASS_LABELS[1]}: 0.91, {CLASS_LABELS[2]}: 0.05, {CLASS_LABELS[3]}: 0.02]
+                  [{CLASS_LABELS[0]}: 0.91, {CLASS_LABELS[1]}: 0.05, {CLASS_LABELS[2]}: 0.04]
                 </span>
               </div>
             </div>

@@ -11,3 +11,11 @@ Thumbs.db
 .dsh-acl-recovery/
 report-ppt/
 过程/
+
+# 第三方无关大目录（YOLO 源码，与本项目无关）
+ultralytics-main/
+
+# AI 交接包：仅数据(.npy)与冗余副本，代码已抽取到 ai-server 根目录 / deploy/
+ai-server/DANN模型交接包/
+ai-server/DANN模型交接包.zip
+ai-server/dann_model/

@@ -22,10 +22,9 @@ interface AIAlert {
 }
 
 const CLASS_LABELS: Record<number, string> = {
-  0: "叶片裂纹",
-  1: "正常",
-  2: "异物/挂冰",
-  3: "轴承故障",
+  0: "正常",
+  1: "质量块",
+  2: "轴承故障",
 };
 
 // ========== 4. MainMonitor 主页面组件 ==========

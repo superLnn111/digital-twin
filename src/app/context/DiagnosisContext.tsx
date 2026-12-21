@@ -15,10 +15,10 @@ import { createContext, useContext, useEffect, useState, useRef, useCallback, ty
 export interface DiagnosisResult {
   time: string; // 诊断时间，如 "2026-09-20T14:30:00"
   sensor_data: string; // 数据文件名，如 "class_2_sample_5.npy"
-  class: number; // 故障类别编号：0=叶片裂纹, 1=正常, 2=异物/挂冰, 3=轴承故障
+  class: number; // 故障类别编号：0=正常, 1=质量块, 2=轴承故障
   confidence: number; // 置信度 0~1，越接近1模型越确定
   status: string; // 状态文字，如 "警告" 或 "正常"
-  class_name?: string; // 类别中文名（可选），如 "叶片裂纹"
+  class_name?: string; // 类别中文名（可选），如 "质量块"
   error?: string; // 错误信息（可选），有错误时说明诊断失败
 }
 
