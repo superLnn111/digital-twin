@@ -1,14 +1,14 @@
 // ========== 1. 导入依赖 ==========
 import { Suspense, lazy } from "react";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import { useWindV2 } from "../context/WindV2Context";
+import { useDiagnosis } from "../context/DiagnosisContext";
 import { parseImuFrameHex } from "@/lib/protocol/imu";
 import { DISPLAY_ORDER } from "@/lib/api/types";
 
 const CampusSandboxViewer = lazy(() => import("../components/CampusSandboxViewer").then(m => ({ default: m.CampusSandboxViewer })));
 
 // ========== 2. 常量配置 ==========
-const AI_WS_URL = "ws://8.138.129.114:8000/ws";
 const WEATHER_URL = "https://api.open-meteo.com/v1/forecast?latitude=22.2769&longitude=113.5678&current=wind_speed_10m&timezone=Asia/Shanghai";
 
 // ========== 3. 类型定义 ==========
@@ -31,11 +31,11 @@ const CLASS_LABELS: Record<number, string> = {
 export function MainMonitor() {
   // v2 实时数据：网关快照、连接状态、主机遥测
   const { snapshot, link, host } = useWindV2();
+  const { latestResult } = useDiagnosis();
 
   const [windSpeed, setWindSpeed] = useState<string | null>(null);
   const [aiAlerts, setAiAlerts] = useState<AIAlert[]>([]);
   const [defectMap, setDefectMap] = useState<Record<number, { bladeIndex: number; type: string }>>({});
-  const aiWsRef = useRef<WebSocket | null>(null);
 
   // ── 从 v2 网关快照推导 4 路 IMU 实时信号（六轴 raw_hex 解析） ──
   // 每路通道产出：在线状态、加速度幅值、角速度幅值、姿态角。
@@ -75,33 +75,22 @@ export function MainMonitor() {
   const temperature = host?.cpuTempC ?? null;
   const humidity = null;
 
-  // ── useEffect #1：连接 AI 诊断后端，接收预警 ──
+  // ── useEffect #1：根据最新诊断结果更新预警与叶片损伤标记 ──
   useEffect(() => {
-    const connectAI = () => {
-      const ws = new WebSocket(AI_WS_URL);
-      aiWsRef.current = ws;
-      ws.onmessage = (event) => {
-        try {
-          const result: AIAlert = JSON.parse(event.data);
-          if (result.status === "异常") {
-            setAiAlerts((prev) => [result, ...prev].slice(0, 5));
-            setDefectMap((prev) => ({
-              ...prev,
-              [result.class % 4]: {
-                bladeIndex: result.class % 3,
-                type: CLASS_LABELS[result.class] || "未知",
-              },
-            }));
-          } else {
-            setDefectMap({});
-          }
-        } catch (e) { /* 静默忽略 */ }
-      };
-      ws.onclose = () => setTimeout(connectAI, 3000);
-    };
-    connectAI();
-    return () => aiWsRef.current?.close();
-  }, []);
+    if (!latestResult) return;
+    if (latestResult.status === "异常") {
+      setAiAlerts((prev) => [latestResult, ...prev].slice(0, 5));
+      setDefectMap((prev) => ({
+        ...prev,
+        [latestResult.class % 4]: {
+          bladeIndex: latestResult.class % 3,
+          type: CLASS_LABELS[latestResult.class] || "未知",
+        },
+      }));
+    } else {
+      setDefectMap({});
+    }
+  }, [latestResult]);
 
   // ── useEffect #2：获取珠海实时风速 ──
   useEffect(() => {

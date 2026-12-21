@@ -13,13 +13,14 @@ import { createContext, useContext, useEffect, useState, useRef, useCallback, ty
 
 // DiagnosisResult：AI后端发来的每条诊断结果的形状
 export interface DiagnosisResult {
-  time: string; // 诊断时间，如 "2026-09-20T14:30:00"
-  sensor_data: string; // 数据文件名，如 "class_2_sample_5.npy"
+  time: string; // 诊断时间，如 "2026-12-21 13:21:47"
+  sensor_data: string; // 数据文件名，如 "win_轴承故障_10_425.npy"
   class: number; // 故障类别编号：0=正常, 1=质量块, 2=轴承故障
   confidence: number; // 置信度 0~1，越接近1模型越确定
-  status: string; // 状态文字，如 "警告" 或 "正常"
-  class_name?: string; // 类别中文名（可选），如 "质量块"
+  status: string; // 状态文字，如 "异常" 或 "正常"
+  class_name?: string; // 类别中文名（可选），如 "轴承故障"
   error?: string; // 错误信息（可选），有错误时说明诊断失败
+  seq?: number; // 后端递增序号，用于轮询去重
 }
 
 // DiagnosisContextType：Context 对外暴露的数据结构
@@ -30,9 +31,9 @@ interface DiagnosisContextType {
   latestResult: DiagnosisResult | null; // 最新一条诊断结果
 }
 
-// ========== 3. WebSocket 地址 ==========
-// 连接远程服务器上的 Python AI 后端（FastAPI WebSocket）
-const WS_URL = "ws://8.138.129.114:8000/ws";
+// ========== 3. 诊断数据地址 ==========
+// 后端每 2 秒把最新诊断结果写入静态 JSON，前端轮询此文件获取数据
+const LATEST_URL = "/ai/latest.json";
 
 // ========== 4. 创建 Context 容器 ==========
 // createContext 创建一个"全局数据洞"，给默认值（Provider注入值前用这些默认值）
@@ -59,79 +60,46 @@ export function DiagnosisProvider({ children }: { children: ReactNode }) {
   // latestResult：最新一条诊断，方便MainMonitor快速获取当前状态
   const [latestResult, setLatestResult] = useState<DiagnosisResult | null>(null);
 
-  // wsRef：用 useRef 存放 WebSocket 实例对象
-  // Ref 和 State 的区别：修改 Ref 不会触发重渲染，适合存放不需要显示在UI上的值
-  const wsRef = useRef<WebSocket | null>(null);
+  // seqRef：记录已处理的最新 seq，避免轮询时重复处理同一结果
+  const seqRef = useRef<number | null>(null);
 
-  // --- connect 函数：建立 WebSocket 连接 ---
-  // useCallback(函数, [])：第二个参数是空数组 → 只在组件首次渲染时创建此函数，之后复用同一个引用
-  // 注：useCallback里的 [wsRef] 虽然没列出来，但 wsRef 是 Ref，值变了不会导致函数重建
-  const connect = useCallback(() => {
-    // 1. 创建 WebSocket 连接（浏览器原生API，类似打电话拨号）
-    const ws = new WebSocket(WS_URL);
-    // 2. 把 ws 对象存到 Ref 里，方便后续关闭连接时调用
-    wsRef.current = ws;
-
-    // 3. ws.onopen：连接成功时触发 → 把 connected 设为 true
-    //    页面上的"已连接"、"未连接"状态灯就是靠这个 state 驱动的
-    ws.onopen = () => setConnected(true);
-
-    // 4. ws.onmessage：收到服务器消息时触发（每条消息 = 一次AI诊断结果）
-    ws.onmessage = (event) => {
-      try {
-        // 4a. JSON.parse：把服务器发来的 JSON 字符串转成 JavaScript 对象
-        //     例如："{\"class\":1,\"confidence\":0.95}" → { class: 1, confidence: 0.95 }
-        const data: DiagnosisResult = JSON.parse(event.data);
-
-        // 4b. 更新最新结果（MainMonitor用它判断"是否异常"来显示红色标记）
-        setLatestResult(data);
-
-        // 4c. 追加到历史记录
-        //     prev 是当前旧的数组，...prev 展开旧数据，再加新数据
-        //     .slice(-50)：只保留最后50条，防止数组无限增长导致内存溢出
-        setResults((prev) => [...prev.slice(-50), data]);
-
-        // 4d. 同步更新图表数据
-        //     data.time?.slice(11, 19)：截取时间字符串的第11到第19个字符
-        //     把 "2026-09-20T14:30:00" 变成 "14:30:00"（只要时分秒，图表横轴显示用）
-        setChartData((prev) => {
-          const point = {
-            time: data.time?.slice(11, 19) || "",
-            confidence: data.confidence || 0,
-            class: data.class ?? -1,
-          };
-          // .slice(-60) 保留最近60个点，配合60秒的X轴范围
-          return [...prev.slice(-60), point];
-        });
-      } catch (e) {
-        // 如果 JSON 解析失败（网络错误、服务器返回乱码等），静默忽略
-      }
-    };
-
-    // 5. ws.onclose：连接断开时触发
-    //    设为 disconnected 状态 → 3秒后自动重连（递归调用connect自己）
-    ws.onclose = () => {
-      setConnected(false);
-      setTimeout(connect, 3000); // 3000毫秒=3秒后重试
-    };
-
-    // 6. ws.onerror：连接出错时触发 → 主动关闭（触发 onclose → 自动重连）
-    ws.onerror = () => ws.close();
+  // processResult：把一条新诊断结果写入状态（按 seq 去重）
+  const processResult = useCallback((data: DiagnosisResult) => {
+    if (data.seq != null) {
+      if (seqRef.current === data.seq) return;
+      seqRef.current = data.seq;
+    }
+    setLatestResult(data);
+    setResults((prev) => [...prev.slice(-50), data]);
+    setChartData((prev) => {
+      const point = {
+        time: data.time?.slice(11, 19) || "",
+        confidence: data.confidence || 0,
+        class: data.class ?? -1,
+      };
+      return [...prev.slice(-60), point];
+    });
   }, []);
-  // ↑ 空数组 []：connect 函数只在组件第一次挂载时创建，之后永远复用同一个
 
-  // --- useEffect：组件挂载时自动连接 WebSocket ---
+  // poll：拉取一次 latest.json
+  const poll = useCallback(async () => {
+    try {
+      const res = await fetch(LATEST_URL, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: DiagnosisResult = await res.json();
+      setConnected(true);
+      processResult(data);
+    } catch (e) {
+      setConnected(false);
+    }
+  }, [processResult]);
+
+  // --- useEffect：组件挂载后立即拉取一次，并每 2 秒轮询 ---
   useEffect(() => {
-    // 1. 调用 connect()，开始连接 AI 后端
-    connect();
-
-    // 2. return 一个清理函数：组件卸载时（如跳转到外部页面）
-    //    自动关闭 WebSocket 连接，释放网络资源
-    //    可选链 ?. 表示"如果 wsRef.current 是 null，就不调用 close()"
-    return () => wsRef.current?.close();
-  }, [connect]);
-  // ↑ [connect] 依赖项：如果 connect 函数引用变了就重新执行
-  //   由于 connect 被 useCallback 包裹、依赖是 []，所以 connect 引用永远不变，useEffect 只执行一次
+    poll();
+    const timer = setInterval(poll, 2000);
+    return () => clearInterval(timer);
+  }, [poll]);
 
   // --- 渲染：把数据和状态注入 Context ---
   // Provider 的 value 属性 = 所有要共享的数据
