@@ -32,7 +32,7 @@ interface DiagnosisContextType {
 
 // ========== 3. WebSocket 地址 ==========
 // 连接远程服务器上的 Python AI 后端（FastAPI WebSocket）
-const WS_URL = "ws://8.138.129.114:8000/ws";
+const WS_URL = "ws://8.138.129.114/ws";
 
 // ========== 4. 创建 Context 容器 ==========
 // createContext 创建一个"全局数据洞"，给默认值（Provider注入值前用这些默认值）
